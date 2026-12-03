@@ -22,7 +22,12 @@ class Component:
     kind: str          # R, C, L, V
     a: str
     b: str
-    value: float       # ohm / farad / henry / AC amplitude
+    value: float       # ohm / farad / henry / AC amplitude / VCVS gain
+    c: str | None = None   # E only: control + node
+    d: str | None = None   # E only: control - node
+
+    def pins(self):
+        return [p for p in (self.a, self.b, self.c, self.d) if p is not None]
 
 
 @dataclass
@@ -38,6 +43,12 @@ class Circuit:
                 continue
             tok = line.split()
             kind = tok[0][0].upper()
+            if kind == "E":     # E1 out 0 in+ in- gain  (ideal op-amp / VCVS)
+                if len(tok) < 6:
+                    raise ValueError(f"line {n}: E needs 'E out ref in+ in- gain'")
+                c.components.append(Component(tok[0].upper(), "E", tok[1].lower(), tok[2].lower(),
+                                              parse_value(tok[5]), tok[3].lower(), tok[4].lower()))
+                continue
             if kind not in "RCLV" or len(tok) < 4:
                 raise ValueError(f"line {n}: unsupported or malformed: {raw!r}")
             rest = [t for t in tok[3:] if t.lower() not in ("ac", "dc")]
@@ -49,7 +60,7 @@ class Circuit:
     def nodes(self) -> list[str]:
         seen = []
         for k in self.components:
-            for n in (k.a, k.b):
+            for n in k.pins():
                 if n not in GROUND and n not in seen:
                     seen.append(n)
         return seen
@@ -59,7 +70,7 @@ class Circuit:
         errs, comps = [], self.components
         if not comps:
             return ["empty circuit"]
-        if not any(n in GROUND for k in comps for n in (k.a, k.b)):
+        if not any(n in GROUND for k in comps for n in k.pins()):
             errs.append("no ground node (use node 0)")
         if not any(k.kind == "V" for k in comps):
             errs.append("no voltage source")
@@ -72,15 +83,15 @@ class Circuit:
                 errs.append(f"{k.name} has non-positive value")
         count: dict[str, int] = {}
         for k in comps:
-            for n in (k.a, k.b):
+            for n in k.pins():
                 count[n] = count.get(n, 0) + 1
         errs += [f"node '{n}' is dangling (one connection)" for n, v in count.items()
                  if v < 2 and n not in GROUND]
         # connectivity: every node must reach ground through some path
         adj: dict[str, set] = {}
         for k in comps:
-            adj.setdefault(k.a, set()).add(k.b)
-            adj.setdefault(k.b, set()).add(k.a)
+            for q in k.pins():
+                adj.setdefault(q, set()).add(k.a); adj.setdefault(k.a, set()).add(q)
         start = next((n for n in adj if n in GROUND), None)
         if start:
             seen, stack = {start}, [start]
@@ -94,6 +105,8 @@ class Circuit:
     def to_spice(self, title="circuitforge") -> str:
         lines = [f"* {title}"]
         for k in self.components:
+            if k.kind == "E":
+                lines.append(f"{k.name} {k.a} {k.b} {k.c} {k.d} {k.value:g}"); continue
             v = f"AC {k.value}" if k.kind == "V" else f"{k.value:g}"
             lines.append(f"{k.name} {k.a} {k.b} {v}")
         return "\n".join(lines + [".end"])
@@ -106,11 +119,13 @@ class Circuit:
         for k in self.components:
             lab = f"{k.name}\\n{k.value:g}"
             out.append(f'  "{k.name}" [shape=box,label="{lab}"];')
-            out.append(f'  "{k.a}" -- "{k.name}"; "{k.name}" -- "{k.b}";')
+            out += [f'  "{q}" -- "{k.name}";' for q in k.pins()]
         return "\n".join(out + ["}"])
 
     def to_skidl(self) -> str:
         """Python/SKiDL script that builds this circuit as a KiCad netlist."""
+        if any(k.kind == "E" for k in self.components):
+            raise ValueError("E (ideal op-amp) has no SKiDL symbol; use to_kicad_net() and map a real op-amp")
         lines = ["from skidl import *", ""]
         lib = {"R": "Device:R", "C": "Device:C", "L": "Device:L", "V": "pspice:VSOURCE"}
         for n in self.nodes:

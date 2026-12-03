@@ -44,3 +44,33 @@ class PatentDB:
         cur = self.db.execute("SELECT patent_id, patent_title, patent_date FROM p "
                               "WHERE p MATCH ? ORDER BY rank LIMIT ?", (q, limit))
         return [dict(zip(("patent_id", "patent_title", "patent_date"), r)) for r in cur]
+
+
+import re as _re
+_IMG = _re.compile(r'https://patentimages\.storage\.googleapis\.com/[^"\'\s<>]+\.(?:png|jpe?g|gif)', _re.I)
+_CAP = _re.compile(r'FIG\.\s?(\d+[A-Z]?)\s+(?:is|shows|illustrates|depicts)\s+([^.<]{5,200})\.', _re.I)
+
+
+def extract_figures(html: str) -> dict:
+    """Drawing image URLs and 'FIG. n is ...' captions from a patent page. The page layout is assumed,
+    not verified live; captions are paired to images by order only when the counts match."""
+    imgs = list(dict.fromkeys(_IMG.findall(html)))
+    caps = [(n, t.strip()) for n, t in _CAP.findall(html)]
+    return {"images": imgs, "captions": caps, "paired": len(imgs) == len(caps) and bool(imgs)}
+
+
+def index_patent_figures(cache, patent_id: str, fiche, title: str = "") -> int:
+    """Fetch a patent page via Cache, then add one microfiche page per drawing (link-only, no copies)."""
+    from .microfiche import Page
+    url = figure_links(patent_id)["google_patents"]
+    fig = extract_figures(cache.get(url))
+    doc = f"US{patent_id}"
+    all_caps = " ".join(f"FIG. {n} {t}." for n, t in fig["captions"])
+    if all_caps:
+        fiche.add(Page(doc, 0, all_caps, title=title or doc, doc_url=url, license="link-only",
+                       note="figure captions from the patent page; link only"))
+    for i, u in enumerate(fig["images"], 1):
+        cap = fig["captions"][i - 1][1] if fig["paired"] else ""
+        fiche.add(Page(doc, i, cap, title=title or doc, image_url=u, doc_url=url, license="link-only",
+                       note="patent drawing; link only, check rights before reuse"))
+    return len(fig["images"])

@@ -22,10 +22,10 @@ def make_llm(model="claude-sonnet-5-5"):
     return call
 
 
-def design(spec: Spec, propose, max_iters=6, target=0.95):
+def design(spec: Spec, propose, max_iters=6, target=0.95, context=""):
     """propose(prompt)->text. Returns (best_netlist, best_result). Works with any callable."""
     what = "corner (-3 dB)" if spec.kind != "bandpass" else "center frequency"
-    fb, best = "", ("", None)
+    fb, best = (f"\n{context}" if context else ""), ("", None)
     for i in range(max_iters):
         net = extract(propose(PROMPT.format(kind=spec.kind, f=spec.f_hz, what=what, fb=fb)))
         res = score(net, spec)

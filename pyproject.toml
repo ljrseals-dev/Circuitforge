@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reimagined-spoon"
+version = "0.1.0"
+description = "CircuitForge: circuits as code, verifiable rewards, and cited prior-art retrieval"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+anthropic = ["anthropic"]
+
+[project.scripts]
+circuitforge = "circuitforge.cli:main"
+
+[project.urls]
+Repository = "https://github.com/Ljrseals-dev/reimagined-spoon"
+Issues = "https://github.com/Ljrseals-dev/reimagined-spoon/issues"
+
+[tool.setuptools]
+packages = ["circuitforge"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

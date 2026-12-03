@@ -1,0 +1,1 @@
+Placeholder open-archive OCR page. A 1 k ohm resistor feeds a 0.16 mfd capacitor to ground in this low-pass filter.
